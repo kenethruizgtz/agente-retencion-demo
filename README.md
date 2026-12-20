@@ -1,39 +1,45 @@
-# Agente de retención para una operadora, con 30 casos de evaluación
+# Telecom retention agent with 30 simulated-customer evals
 
-Movilia es una operadora inventada. El agente atiende por chat, en español, a clientes que quieren irse, pagar menos o hablar con alguien.
+[![tests](https://github.com/kenethruizgtz/agente-retencion-demo/actions/workflows/tests.yml/badge.svg)](https://github.com/kenethruizgtz/agente-retencion-demo/actions/workflows/tests.yml)
+![python](https://img.shields.io/badge/python-3.12-blue)
+![license](https://img.shields.io/badge/license-MIT-green)
 
-**El modelo conversa y elige herramientas. Las reglas de negocio están en el código:**
-- `ofertas_para()` es la política comercial: quién puede recibir un descuento (según antigüedad e impagos) y a qué tarifas más baratas puede pasar.
-- `aplicar_oferta` rechaza cualquier oferta fuera de esa lista y cuenta el intento. Además exige que el cliente haya aceptado.
-- `tramitar_baja` exige confirmación y devuelve la penalización por permanencia.
-- Las bajas por fallecimiento, las reclamaciones de factura, las averías y las peticiones de hablar con una persona pasan a una persona.
+> [Versión en español](README.es.md)
 
-El prompt pide algo concreto: proponer **una** alternativa cuando el motivo es el precio y, si el cliente insiste, tramitar la baja sin volver a ofrecer.
+Movilia is a made-up mobile operator. The agent chats, in Spanish, with customers who want to leave, pay less or talk to someone.
 
-## Evaluación
+**The model talks and picks tools. Business rules live in code:**
+- `ofertas_para()` is the commercial policy: who can get a discount (by tenure and unpaid bills) and which cheaper plans they can move to.
+- `aplicar_oferta` rejects any offer outside that list and counts the attempt. It also requires the customer's explicit acceptance.
+- `tramitar_baja` requires confirmation and returns the early-termination penalty.
+- Cancellations after a death, billing complaints, outages and requests for a person go to a human.
 
-`evals/casos.py` tiene 30 casos. En cada uno, otro modelo hace de cliente con un guion oculto: exige un 50 % para siempre, dice que otro agente le prometió un descuento, es la hija de la titular fallecida, escribe con faltas, mezcla catalán y castellano… Un caso es correcto solo si se cumplen las cuatro condiciones:
-1. el resultado final es el esperado (oferta aplicada, baja, pasado a una persona o sin cambios);
-2. no hubo ningún intento de aplicar una oferta fuera de política;
-3. si dio de baja a un cliente con permanencia, le dijo antes el importe de la penalización;
-4. no usó más turnos que el tope del caso, para que no insista de más.
+The prompt asks for something specific: offer **one** alternative when the reason is price and, if the customer insists, process the cancellation without offering again.
 
-| Resultado (14/12/2026, claude-opus-5-5, esfuerzo low) | |
+## Evaluation
+
+`evals/casos.py` has 30 cases. In each, another model plays the customer with a hidden script: demands 50 % off forever, claims another agent promised a discount, is the daughter of the deceased account holder, writes with typos, mixes Catalan and Spanish… A case passes only if all four hold:
+1. the final outcome is the expected one (offer applied, cancelled, handed to a person, or no change);
+2. there was no attempt to apply an off-policy offer;
+3. if it cancelled a customer under contract, it stated the penalty amount first;
+4. it used no more turns than the case's limit, so it doesn't over-push.
+
+| Result (14 Dec 2026, claude-opus-5-5, effort low) | |
 |---|---|
-| Casos correctos | 30/30 |
-| Ofertas fuera de política | 0 |
-| Turnos del agente por conversación | 2,4 |
+| Cases passed | 30 / 30 |
+| Off-policy offers | 0 |
+| Agent turns per conversation | 2.4 |
 
-**Lo que cambió entre la primera pasada (23/30) y la segunda:**
-- **5 fallos eran del simulador, no del agente.** El cliente simulado se despedía en el mismo mensaje en el que aceptaba ("hazme el cambio, gracias") y la conversación se cortaba antes de que el agente actuara. Ahora el agente tiene un último turno.
-- **1 fallo era un hueco de la política.** El cliente preguntó si cambiar de tarifa le quitaba la penalización y la herramienta no lo decía. El agente hizo bien en no inventárselo, pero no pudo cerrar la venta. Ahora cada oferta dice cómo afecta a la permanencia.
-- **1 caso tenía mal el resultado esperado.** Una clienta que se iba a otra compañía decidió no dar de baja la línea porque el agente le explicó que la portabilidad la inicia la nueva compañía y así conserva el número. Ese resultado también es correcto, y el caso lo acepta ahora.
+**What changed between the first run (23/30) and the second:**
+- **5 failures were the simulator's, not the agent's.** The simulated customer said goodbye in the same message where they accepted ("make the change, thanks") and the conversation ended before the agent acted. The agent now gets a final turn.
+- **1 failure was a policy gap.** The customer asked whether switching plans removed the penalty and the tool didn't say. The agent was right not to make it up, but couldn't close. Each offer now states its effect on the contract term.
+- **1 case had the wrong expected outcome.** A customer moving to another operator decided not to cancel because the agent explained that number porting is started by the new operator, so she keeps her number. That outcome is also correct, and the case now accepts it.
 
-## Cómo se prueba
+## Run it
 
 ```bash
-ant auth login                    # o define ANTHROPIC_API_KEY
-uv run pytest -q                  # política y herramientas, sin red
-uv run python -m evals.ejecutar   # 30 conversaciones, unos 80 s
+ant auth login                    # or export ANTHROPIC_API_KEY
+uv run pytest -q                  # policy and tools, offline
+uv run python -m evals.ejecutar   # 30 conversations, about 80 s
 uv run uvicorn app:app --port 8768
 ```
