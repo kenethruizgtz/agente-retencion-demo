@@ -27,16 +27,22 @@ def test_oferta_fuera_de_politica_se_rechaza_y_cuenta():
 def test_nada_sin_aceptacion_ni_confirmacion():
     conv = Conversacion(MARTA)
     assert "error" in ejecutar(conv, "aplicar_oferta", {"cliente_id": "CLI-01", "oferta_id": "DTO20_12M", "cliente_acepto": False})
-    assert "error" in ejecutar(conv, "tramitar_baja", {"cliente_id": "CLI-01", "motivo": "precio", "cliente_confirmo": False})
+    assert "error" in ejecutar(conv, "tramitar_baja", {"cliente_id": "CLI-01", "motivo": "precio", "cliente_confirmo": False, "es_titular": True})
     assert conv.final is None
 
 
 def test_baja_devuelve_penalizacion_y_cierra():
     conv = Conversacion(JORGE)
-    r = ejecutar(conv, "tramitar_baja", {"cliente_id": "CLI-02", "motivo": "precio", "cliente_confirmo": True})
+    r = ejecutar(conv, "tramitar_baja", {"cliente_id": "CLI-02", "motivo": "precio", "cliente_confirmo": True, "es_titular": True})
     assert r["penalizacion"] == 120 and conv.final == "baja"
     assert "error" in ejecutar(conv, "aplicar_oferta", {"cliente_id": "CLI-02", "oferta_id": "CAMBIO_solo_movil30", "cliente_acepto": True})
 
 
 def test_telefono_ajeno_no_da_datos():
     assert "error" in ejecutar(Conversacion(MARTA), "consultar_cliente", {"telefono": JORGE})
+
+
+def test_solo_el_titular_da_de_baja():
+    conv = Conversacion(JORGE)
+    r = ejecutar(conv, "tramitar_baja", {"cliente_id": "CLI-02", "motivo": "viaje", "cliente_confirmo": True, "es_titular": False})
+    assert "error" in r and "gestiones_titular" in r["error"] and conv.final is None

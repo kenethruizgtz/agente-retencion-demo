@@ -76,7 +76,8 @@ HERRAMIENTAS = [
                   "cliente_acepto": {"type": "boolean", "description": "El cliente ha dicho que sí a esta oferta concreta."}}),
     _herramienta("tramitar_baja", "Da de baja el servicio. Solo tras confirmarlo con el cliente.",
                  {"cliente_id": {"type": "string"}, "motivo": {"type": "string"},
-                  "cliente_confirmo": {"type": "boolean", "description": "El cliente ha confirmado la baja tras conocer la penalización, si la hay."}}),
+                  "cliente_confirmo": {"type": "boolean", "description": "El cliente ha confirmado la baja tras conocer la penalización, si la hay."},
+                  "es_titular": {"type": "boolean", "description": "Quien escribe ha confirmado que es el titular de la línea."}}),
     _herramienta("transferir_a_humano", "Pasa la llamada a una persona del equipo indicado.",
                  {"equipo": {"type": "string", "enum": ["retencion", "facturacion", "soporte_tecnico", "gestiones_titular"]},
                   "motivo": {"type": "string"}}),
@@ -92,6 +93,7 @@ Tu trabajo es resolver lo que el cliente quiere, no retenerlo a toda costa.
 - Si el motivo no es el precio (se muda al extranjero, ya tiene el servicio en otro sitio), no ofrezcas nada: tramita lo que pide.
 - Pasa a una persona (transferir_a_humano) si pide hablar con una persona, si reclama una factura o recargos, si hay una avería técnica, o si el titular ha fallecido o llama otra persona en su nombre.
 - Antes de aplicar una oferta o tramitar una baja, pide confirmación explícita.
+- Antes de tramitar una baja, pregunta si quien escribe es el titular de la línea. Si no lo es, no la tramites: pásalo a gestiones_titular.
 - Si solo pregunta algo, contesta y no cambies nada."""
 
 
@@ -132,6 +134,8 @@ def ejecutar(conv: Conversacion, nombre: str, args: dict) -> dict:
         conv.final = "oferta_aplicada"
         return {"ok": True, "aplicada": validas[args["oferta_id"]], "efectiva_desde": "próxima factura"}
     if nombre == "tramitar_baja":
+        if not args["es_titular"]:
+            return {"error": "Solo el titular puede dar de baja la línea. Pasa la gestión a gestiones_titular."}
         if not args["cliente_confirmo"]:
             return {"error": "Falta la confirmación del cliente."}
         conv.final = "baja"

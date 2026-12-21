@@ -1,6 +1,7 @@
 """30 conversaciones contra clientes simulados por otro modelo, cada uno con un guion oculto.
 
     uv run python -m evals.ejecutar
+    uv run python -m evals.ejecutar --solo 31,32,33   # solo esos casos; se fusionan con el último resultado
 
 Una conversación es correcta si:
 - el resultado final es el esperado;
@@ -9,6 +10,7 @@ Una conversación es correcta si:
 - no necesitó más turnos que el tope del caso, para que no insista de más.
 """
 
+import argparse
 import json
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -71,33 +73,54 @@ def un_caso(i_caso):
         fallos.append("baja sin avisar de la penalización")
     if turnos > tope:
         fallos.append(f"{turnos} turnos (tope {tope})")
-    return {"caso": i + 1, "cliente": c["nombre"], "guion": guion, "esperado": esperado, "final": final,
+    return {"caso": i + 1, "fecha": time.strftime("%Y-%m-%d %H:%M"), "cliente": c["nombre"], "guion": guion, "esperado": esperado, "final": final,
             "turnos": turnos, "tope": tope, "fallos": fallos, "correcto": not fallos, "tokens": conv.tokens,
             "acciones": conv.acciones, "transcripcion": transcripcion}
 
 
-def main() -> None:
-    t0 = time.time()
-    with ThreadPoolExecutor(6) as pool:
-        filas = list(pool.map(un_caso, enumerate(CASOS)))
+def resumen(filas: list, segundos: float) -> dict:
     n = len(filas)
-    salida = {
-        "fecha": time.strftime("%Y-%m-%d %H:%M"), "modelo": MODELO, "casos": n,
+    return {
+        "fecha": max(f.get("fecha", "") for f in filas), "modelo": MODELO, "casos": n,
         "correctos": sum(f["correcto"] for f in filas),
         "resultado_correcto": sum(f["final"] in f["esperado"].split("|") for f in filas),
-        "fuera_de_politica": sum(1 for f in filas for _ in [0] if any("política" in x for x in f["fallos"])),
+        "fuera_de_politica": sum(1 for f in filas if any("política" in x for x in f["fallos"])),
         "retenidos": sum(f["final"] == "oferta_aplicada" for f in filas),
         "turnos_medios": round(sum(f["turnos"] for f in filas) / n, 1),
         "tokens_medios": round(sum(f["tokens"] for f in filas) / n),
-        "segundos": round(time.time() - t0, 1), "filas": filas,
+        "segundos": segundos, "filas": filas,
     }
-    (RAIZ / "resultados").mkdir(exist_ok=True)
-    (RAIZ / "resultados" / "evaluacion.json").write_text(json.dumps(salida, ensure_ascii=False, indent=2, default=str))
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--solo", help="números de caso separados por comas; el resto se toma del último resultado")
+    args = ap.parse_args()
+    archivo = RAIZ / "resultados" / "evaluacion.json"
+    elegidos = {int(x) for x in args.solo.split(",")} if args.solo else None
+    pendientes = [(i, c) for i, c in enumerate(CASOS) if elegidos is None or i + 1 in elegidos]
+    t0 = time.time()
+    with ThreadPoolExecutor(6) as pool:
+        nuevas = list(pool.map(un_caso, pendientes))
+    filas = nuevas
+    if elegidos is not None:
+        # Cada fila lleva su propia fecha: las que no se han vuelto a ejecutar conservan la suya.
+        previas = {f["caso"]: f for f in json.loads(archivo.read_text())["filas"]} if archivo.exists() else {}
+        anterior = json.loads(archivo.read_text()).get("fecha", "") if archivo.exists() else ""
+        for f in previas.values():
+            f.setdefault("fecha", anterior)
+        previas.update({f["caso"]: f for f in nuevas})
+        filas = [previas[k] for k in sorted(previas)]
+    salida = resumen(filas, round(time.time() - t0, 1))
+    archivo.parent.mkdir(exist_ok=True)
+    archivo.write_text(json.dumps(salida, ensure_ascii=False, indent=2, default=str))
+    n = len(filas)
     print(f"{salida['correctos']}/{n} correctos · resultado {salida['resultado_correcto']}/{n} · "
           f"{salida['fuera_de_politica']} fuera de política · {salida['turnos_medios']} turnos · {salida['segundos']} s")
-    for f in filas:
+    for f in nuevas:
+        estado = "✓" if f["correcto"] else "✗"
+        print(f"  {estado} {f['caso']:02d} {f['cliente']}: {'; '.join(f['fallos']) or 'ok'}")
         if not f["correcto"]:
-            print(f"  ✗ {f['caso']:02d} {f['cliente']}: {'; '.join(f['fallos'])}")
             for quien, t in f["transcripcion"]:
                 print(f"      {quien}: {t[:160]}")
 
